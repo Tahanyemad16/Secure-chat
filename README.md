@@ -119,18 +119,12 @@ browser connection is available.
 | `frontend/src/style.css` | Responsive app shell, cards and semantic light/dark tokens |
 | `frontend/src/trace.css` | Scoped styles for the original computation diagrams |
 | `api.py` | FastAPI sessions, validation, messages, trace endpoints and built UI hosting |
-| `encryption_service.py` | Pure Python encryption extracted from the original app |
+| `encryption_service.py` | Pure Python message encryption for the API |
 | `trace_summary.py` | Real Input → Operation → Output summaries |
 | `des.py`, `rsa.py`, `classical.py` | Original cryptographic implementations |
 | `views.py` | Original deterministic step calculations and advanced diagrams |
 | `assets/` | Original Eng. Hind character images |
 | `dev.py` | Runs the API and Vite together |
-
-The previous Streamlit interface is preserved in `app.py` and `ui_theme.py`:
-
-```bash
-streamlit run app.py
-```
 
 Spacing and visual restraint were guided by **unslop**, by Damir Sokolovsky,
 [heydamir/unslop](https://github.com/heydamir/unslop), licensed CC BY 4.0.

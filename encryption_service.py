@@ -1,4 +1,4 @@
-"""Pure Python encryption service, extracted from the original Streamlit chat."""
+"""Pure Python encryption service used by the React chat API."""
 import os
 import des
 import rsa
