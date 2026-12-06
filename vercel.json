@@ -5,7 +5,7 @@
   "functions": {
     "api.py": {
       "maxDuration": 60,
-      "excludeFiles": "{node_modules/**,frontend/**,tests/**,.git/**}"
+      "excludeFiles": "{node_modules/**,frontend/**,tests/**,.git/**,.env*,.venv/**,.vercel/**,__pycache__/**}"
     }
   },
   "regions": [
