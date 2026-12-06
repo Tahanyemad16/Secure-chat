@@ -1,5 +1,5 @@
 """Readable stage summaries derived from saved messages and deterministic traces."""
-import classical as cl
+from algorithms import classical as cl
 from views import ALGOS
 
 

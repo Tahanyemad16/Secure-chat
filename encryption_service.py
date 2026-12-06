@@ -1,8 +1,8 @@
 """Pure Python encryption service used by the React chat API."""
 import os
-import des
-import rsa
-import classical as cl
+from algorithms import des
+from algorithms import rsa
+from algorithms import classical as cl
 
 def encrypt_message(session, text, algo, key):
     sender = "student"

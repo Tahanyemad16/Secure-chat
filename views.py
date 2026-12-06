@@ -8,10 +8,10 @@ Each algorithm in ALGOS has:
   ctx     - function(message, part) -> all values needed to draw it
   view    - function(ctx, stage_index, step) -> HTML
 """
-import des
-import rsa
-import classical as cl
-from classical import A
+from algorithms import des
+from algorithms import rsa
+from algorithms import classical as cl
+from algorithms.classical import A
 
 # ======================================================================
 # Shared helpers

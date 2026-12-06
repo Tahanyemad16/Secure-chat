@@ -4,8 +4,8 @@ import uuid
 from fastapi.testclient import TestClient
 from api import app, SESSIONS
 from decryption import context
-import classical as cl
-import des
+from algorithms import classical as cl
+from algorithms import des
 
 class DecryptionTests(unittest.TestCase):
     def setUp(self):

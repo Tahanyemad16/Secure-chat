@@ -1,8 +1,8 @@
 """Actual inverse operations and educational traces for all ten supported ciphers."""
 from html import escape
-import classical as cl
-import des
-import rsa
+from algorithms import classical as cl
+from algorithms import des
+from algorithms import rsa
 import views as v
 
 

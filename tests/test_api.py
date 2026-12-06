@@ -2,7 +2,7 @@
 import unittest
 import uuid
 from fastapi.testclient import TestClient
-import des
+from algorithms import des
 from api import app, SESSIONS
 
 class EncryptionAPITests(unittest.TestCase):

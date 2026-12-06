@@ -121,7 +121,7 @@ browser connection is available.
 | `api.py` | FastAPI sessions, validation, messages, trace endpoints and built UI hosting |
 | `encryption_service.py` | Pure Python message encryption for the API |
 | `trace_summary.py` | Real Input → Operation → Output summaries |
-| `des.py`, `rsa.py`, `classical.py` | Original cryptographic implementations |
+| `algorithms/` | Cipher implementations: `des.py`, `rsa.py`, and `classical.py` |
 | `views.py` | Original deterministic step calculations and advanced diagrams |
 | `assets/` | Original Eng. Hind character images |
 | `dev.py` | Runs the API and Vite together |

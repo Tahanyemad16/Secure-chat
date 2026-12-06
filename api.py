@@ -13,8 +13,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-import classical as cl
-import rsa
+from algorithms import classical as cl
+from algorithms import rsa
 from encryption_service import encrypt_message
 from decryption import decrypt_message, DECRYPT_ALGOS, render as decrypt_frame
 from trace_summary import summary
