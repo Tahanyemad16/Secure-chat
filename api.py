@@ -19,12 +19,14 @@ from encryption_service import encrypt_message
 from decryption import decrypt_message, DECRYPT_ALGOS, render as decrypt_frame
 from trace_summary import summary
 from views import ALGOS
+from session_store import configured_store, pack, unpack, StoreUnavailable, SessionConflict
 
 ROOT = Path(__file__).parent
 app = FastAPI(title='Secure chat with Eng. Hind', docs_url='/api/docs', openapi_url='/api/openapi.json')
 LOCK = RLock()
 TTL = 8 * 60 * 60
 MAX_SESSIONS = 100
+STORE = configured_store()
 
 @dataclass
 class Session:
@@ -34,6 +36,8 @@ class Session:
     touched: float = field(default_factory=monotonic)
     observer: bool = False
     lock: object = field(default_factory=RLock)
+    token: str = ""
+    version: int = 0
 
 SESSIONS: dict[str, Session] = {}
 
@@ -53,6 +57,9 @@ async def headers(request: Request, call_next):
     origin = request.headers.get('origin')
     if request.method in ('POST', 'DELETE', 'PUT') and origin:
         allowed = {str(request.base_url).rstrip('/'), 'http://127.0.0.1:5173', 'http://localhost:5173'}
+        if os.environ.get('VERCEL'):
+            for host in [request.headers.get('x-forwarded-host','').split(',')[0].strip(),os.environ.get('VERCEL_URL'),os.environ.get('VERCEL_PROJECT_PRODUCTION_URL')]:
+                if host:allowed.add('https://'+host)
         if origin not in allowed:
             return Response('Origin is not allowed', status_code=403)
     response = await call_next(request)
@@ -61,14 +68,34 @@ async def headers(request: Request, call_next):
         response.headers['Cache-Control'] = 'no-store'
     return response
 
+def require_storage():
+    if os.environ.get('VERCEL') and STORE is None:
+        raise HTTPException(503, 'Connect a Redis database and configure the session storage environment variables before using the deployed chat.')
+
+def persist(session):
+    if STORE is not None:
+        try:STORE.save(session.token,session.version,pack(session,session.version+1))
+        except SessionConflict as exc:raise HTTPException(409,str(exc)) from exc
+        except StoreUnavailable as exc:raise HTTPException(503,str(exc)) from exc
+        session.version+=1
+
 def current(request, require_connected=True):
-    token = request.cookies.get('hind_session')
-    with LOCK:
-        session = SESSIONS.get(token)
-        if not session or monotonic() - session.touched > TTL:
-            if session: SESSIONS.pop(token, None)
-            raise HTTPException(401, 'Your session expired. Start a new connection.')
-        session.touched = monotonic()
+    require_storage()
+    token=request.cookies.get('hind_session')
+    if not token:raise HTTPException(401, 'Your session expired. Start a new connection.')
+    if STORE is not None:
+        try:data=STORE.read(token)
+        except StoreUnavailable as exc:raise HTTPException(503,str(exc)) from exc
+        if data is None:raise HTTPException(401, 'Your session expired. Start a new connection.')
+        crypto,handshake,messages,observer,version=unpack(data)
+        session=Session(SimpleNamespace(**crypto),handshake,messages=messages,observer=observer,token=token,version=version)
+    else:
+        with LOCK:
+            session=SESSIONS.get(token)
+            if not session or monotonic()-session.touched>TTL:
+                if session:SESSIONS.pop(token,None)
+                raise HTTPException(401,'Your session expired. Start a new connection.')
+            session.touched=monotonic()
     if require_connected and not session.handshake.get('verified'):
         raise HTTPException(409, 'Complete the RSA key exchange first.')
     return session
@@ -115,11 +142,12 @@ def get_session(request: Request):
 
 @app.post('/api/session')
 def create_session(request: Request, response: Response, stepwise: bool=False):
+    require_storage()
     with LOCK:
         expired=[token for token,s in SESSIONS.items() if monotonic()-s.touched > TTL]
         for token in expired: SESSIONS.pop(token, None)
         old=request.cookies.get('hind_session')
-        if len(SESSIONS) >= MAX_SESSIONS and old not in SESSIONS:
+        if STORE is None and len(SESSIONS) >= MAX_SESSIONS and old not in SESSIONS:
             raise HTTPException(503, 'The demo is busy. Please try again shortly.')
     pub,priv,_=rsa.generate_keys(1024)
     spub,spriv,_=rsa.generate_keys(1024)
@@ -129,10 +157,17 @@ def create_session(request: Request, response: Response, stepwise: bool=False):
     if not stepwise:
         while not session.handshake['verified']:advance_handshake(session)
     token=secrets.token_urlsafe(32)
-    with LOCK:
-        SESSIONS.pop(old,None)
-        SESSIONS[token]=session
-    response.set_cookie('hind_session',token,httponly=True,samesite='strict',secure=request.url.scheme=='https',max_age=TTL)
+    session.token=token
+    if STORE is not None:
+        try:
+            STORE.create(token,pack(session,0))
+            if old:STORE.delete(old)
+        except StoreUnavailable as exc:raise HTTPException(503,str(exc)) from exc
+    else:
+        with LOCK:
+            SESSIONS.pop(old,None)
+            SESSIONS[token]=session
+    response.set_cookie('hind_session',token,httponly=True,samesite='strict',secure=request.url.scheme=='https' or bool(os.environ.get('VERCEL')),max_age=TTL)
     return session_data(session)
 
 @app.post('/api/session/advance')
@@ -140,11 +175,16 @@ def next_handshake_step(request: Request):
     session=current(request, require_connected=False)
     with session.lock:
         advance_handshake(session)
+        persist(session)
         return session_data(session)
 
 @app.delete('/api/session')
 def delete_session(request: Request, response: Response):
-    with LOCK: SESSIONS.pop(request.cookies.get('hind_session'),None)
+    token=request.cookies.get('hind_session')
+    if STORE is not None and token:
+        try:STORE.delete(token)
+        except StoreUnavailable as exc:raise HTTPException(503,str(exc)) from exc
+    with LOCK:SESSIONS.pop(token,None)
     response.delete_cookie('hind_session')
     return {'connected':False}
 
@@ -153,6 +193,7 @@ def observer(request: Request, body: ObserverInput):
     session=current(request)
     with session.lock:
         session.observer=body.enabled
+        persist(session)
         return session_data(session)
 
 def validate_key(algo,key):
@@ -216,6 +257,7 @@ def send_message(request: Request, body: MessageInput):
         except (ValueError,UnicodeError,OverflowError) as exc:raise HTTPException(400,str(exc)) from exc
         m.update(id=secrets.token_hex(12),request_id=body.request_id)
         session.messages[m['id']]=m
+        persist(session)
         return public_message(m)
 
 def message_context(session,message_id,part):
@@ -251,7 +293,7 @@ def frame(request: Request,message_id: str,stage: int=0,step: int=1,part: int=0)
         return dict(input=str(inp),operation=str(operation),output=str(out),html=visual)
 
 @app.get('/api/health')
-def health():return {'status':'ok'}
+def health():return {'status':'ok','session_storage':'redis' if STORE is not None else 'missing' if os.environ.get('VERCEL') else 'memory'}
 
 app.mount('/assets',StaticFiles(directory=ROOT/'assets'),name='characters')
 if (ROOT/'dist'/'static').exists():app.mount('/static',StaticFiles(directory=ROOT/'dist'/'static'),name='frontend-assets')

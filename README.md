@@ -89,11 +89,40 @@ Playfair and Hill normalize English letters and may insert padding. Other classi
 ciphers may uppercase the message; Row Transposition fills incomplete rows with X.
 The recipient's actual decrypted result is shown when it differs from the original.
 
-Conversations and private keys live in server memory, isolated by an HttpOnly,
-SameSite session cookie. Reloads restore the active conversation; New session clears it.
-Server restart or eight hours of inactivity expires the session. The local demo supports
-100 messages per session and 2,000 characters per message. Run one API worker; a shared
-session store would be needed for multiple workers.
+Locally, conversations and private keys live in server memory, isolated by an HttpOnly,
+SameSite session cookie. On Vercel, they use a shared Redis store so cold starts and
+requests routed to another worker preserve the same keys, ciphertext and observer mode.
+Sessions expire after eight hours of inactivity; New session deletes the old record.
+Redis records use JSON (not pickle), omit derived trace caches, and use version checks to
+prevent conflicting workers from silently overwriting a conversation. Storage failures
+return explicit errors; deployed sessions never silently fall back to temporary memory.
+The demo supports 100 messages per session and 2,000 plaintext characters per encryption.
+
+## Deploy on Vercel
+
+The repository includes `vercel.json`, a Python 3.12 pin, and an explicit `api:app`
+entrypoint in `pyproject.toml`. Vercel builds React using `npm ci && npm run build`
+and hosts FastAPI and the static assets together under one domain.
+
+1. Import this repository in Vercel. Keep the root directory as the repository root,
+   and use the committed FastAPI framework and build configuration.
+2. Connect an Upstash for Redis integration from the Vercel Marketplace. For a small
+   demo choose the Free plan and disable automatic upgrades; review provider terms.
+3. Configure `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in Vercel for
+   Production and Preview. `KV_REST_API_URL` and `KV_REST_API_TOKEN` are also accepted
+   when injected by the integration. Never use `VITE_` prefixes for these secrets.
+4. Deploy or redeploy after connecting storage. The API checks for shared storage when
+   running on Vercel and refuses session creation if it is not configured.
+5. Verify `/api/health` reports `session_storage: "redis"`, then start a connection,
+   encrypt and decrypt a message, reload the page, and confirm the saved result remains.
+
+For CLI deployment: `npx vercel login`, `npx vercel link`, then `npx vercel --prod`.
+`.vercel/`, real environment files, build output and dependencies are excluded from Git.
+`.env.example` documents names only. Running locally without Redis retains the original
+in-memory behavior; to test Redis locally, export the environment variables first.
+
+Deployment references: [Vercel FastAPI](https://vercel.com/docs/frameworks/backend/fastapi),
+[Vercel Python runtime](https://vercel.com/docs/functions/runtimes/python).
 
 ## Checks
 
@@ -119,6 +148,7 @@ browser connection is available.
 | `frontend/src/style.css` | Responsive app shell, cards and semantic light/dark tokens |
 | `frontend/src/trace.css` | Scoped styles for the original computation diagrams |
 | `api.py` | FastAPI sessions, validation, messages, trace endpoints and built UI hosting |
+| `session_store.py` | Shared Redis session storage for serverless deployments |
 | `encryption_service.py` | Pure Python message encryption for the API |
 | `trace_summary.py` | Real Input → Operation → Output summaries |
 | `algorithms/` | Cipher implementations: `des.py`, `rsa.py`, and `classical.py` |
