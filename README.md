@@ -1,104 +1,148 @@
-# Secure chat with Eng. Hind
+# Secure Chat with Algorithm Visualization
 
-An interactive React chat that visualizes real message encryption using the original
-Python implementations. Choose an algorithm, send a message, follow its computations,
-and receive the exact saved ciphertext as a reply from Eng. Hind. Switch to Decrypt to
-recover plaintext and inspect the actual inverse computations for every algorithm.
+A cryptography learning lab built around a conversation. Encrypt or decrypt a message,
+then explore the **actual computations** behind it: matrices, letter pairs, bit grids,
+permutations and rounds.
 
-## Start the React app
+[Try the live demo](https://secure-chat-xi-one.vercel.app/) · [Run locally](#run-locally) · [Supported algorithms](#supported-algorithms)
 
-Requires Python 3.10+ and Node.js 22.12+.
+## See it in action
+
+![Playfair encryption in dark mode: the chat on the left and the live key-square visualization on the right](docs/media/playfair-dark.gif)
+
+**Playfair, in dark mode.** A recording of the running application: follow the key square,
+message pairs and letter transformations, then see the saved ciphertext in Hind’s reply.
+
+[Watch the MP4 recording](docs/media/playfair-dark.mp4) · [View the full-size screenshot](docs/media/playfair-dark.png)
+
+## What you can explore
+
+- **Encryption and decryption:** choose a cipher and configure its key, or decrypt a saved
+  result using its original settings.
+- **Algorithm-specific journeys:** Playfair squares, Hill matrices, DES rounds, RSA modular
+  arithmetic and more. Each diagram uses computation data, not scripted example values.
+- **Playback you control:** play, pause, move between steps, replay, change speed and inspect
+  individual blocks. Expand the visualization when you need more room.
+- **A chat that remembers each operation:** messages retain their algorithm, configuration
+  and result. Replaying a journey never creates a new IV, pad or ciphertext.
+- **An explained connection:** walk through RSA key generation, DES key generation,
+  encryption of that key and verification before entering the chat.
+- **Light and dark themes:** system preference on first visit, a sun/moon toggle, and a
+  saved preference. On mobile, steps open in a bottom sheet instead of narrow columns.
+- **Eavesdropper view:** inspect network-visible ciphertext while plaintext, secret keys
+  and internal traces are hidden by the API itself.
+
+## How it works
+
+1. Start a secure connection and follow the four key-exchange stages.
+2. Choose **Encrypt** or **Decrypt**, select an algorithm and open **Key settings** if needed.
+3. Send a message. The chat and visualization open side by side on desktop.
+4. Explore the steps; Hind’s reply contains the exact saved result, ready to copy.
+5. Open a previous reply to revisit its own journey, or choose **Decrypt this result**.
+
+**RSA key exchange and message encryption have different roles.** The connection uses RSA
+to share a DES session key. Afterwards, the algorithm dropdown chooses how each individual
+message is processed, including RSA as a separate message-encryption option.
+
+## Supported algorithms
+
+| Family | Algorithms | What the journey makes visible |
+| --- | --- | --- |
+| Block cipher | DES in CBC mode | 64-bit blocks, permutations, subkeys and 16 Feistel rounds |
+| Public key | RSA | Modular exponentiation with actual square-and-multiply steps |
+| Substitution | Monoalphabetic, Affine, Vigenère | Alphabets, modular arithmetic and keyword shifts |
+| Paired and matrix ciphers | Playfair, Hill (2×2) | Key squares, letter pairs, matrix multiplication and inverses |
+| One-time pad | Vernam | Byte-wise XOR with the original pad |
+| Transposition | Rail Fence, Row Transposition | Zigzag positions, grids and column ordering |
+
+<details>
+<summary>Decryption inputs and normalization</summary>
+
+- **DES:** manual decryption needs the original IV. An optional custom 8-byte key can be
+  supplied; a blank key uses the session’s shared key. The inverse journey shows reversed
+  subkeys, Feistel rounds, CBC XOR and strict PKCS#7 removal.
+- **RSA:** manual ciphertext must target the current session’s Hind public key. Separate
+  hexadecimal chunks with spaces. Decryption shows exponentiation with the private exponent.
+- **Vernam:** supply the exact original pad in hex. Decryption never generates a new pad.
+- **Hill:** uses the inverse key matrix modulo 26.
+- **Playfair:** reverses pair rules using the same square; ciphertext needs complete pairs
+  and uses I instead of J.
+- **Affine, Vigenère and Monoalphabetic:** apply inverse arithmetic or substitution.
+- **Rail Fence and Row Transposition:** reconstruct the positions or original column order.
+
+**Decrypt this result** supplies the saved configuration automatically, even if the
+current controls have changed. Padding letters in Hill, Playfair and Row Transposition
+are preserved. Ciphertext cannot identify filler letters or recover removed spaces,
+letter case or I/J distinctions. Some classical ciphers normalize input to uppercase.
+The chat shows the recipient’s actual recovered text when it differs from the original.
+
+</details>
+
+## Run locally
+
+Use **Python 3.12+** (below 3.15) and **Node.js 22.12+**.
 
 ```bash
+git clone https://github.com/Tahanyemad16/Secure-chat.git
+cd Secure-chat
+python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 npm ci
+python dev.py
+```
+
+Open **http://127.0.0.1:5173**. The development runner starts Vite and FastAPI;
+Vite forwards API and character-asset requests to the Python server. Ctrl+C stops both.
+On Windows, activate the environment with `.venv\Scripts\activate` instead.
+The repository is private, so cloning requires access.
+
+For a built interface served directly by FastAPI:
+
+```bash
 npm run build
 python -m uvicorn api:app --host 127.0.0.1 --port 8000
 ```
 
-Open **http://127.0.0.1:8000**. The API and built React interface use the same origin.
+Open **http://127.0.0.1:8000**. To run the development servers separately, use
+`npm run dev` and `python -m uvicorn api:app --reload --host 127.0.0.1 --port 8000`.
 
-For development with hot reload:
+## Architecture
 
-```bash
-python dev.py
-```
+**React + Vite → FastAPI → Python cipher implementations.** The API saves each operation
+and serves its computation frames to the journey player. DOMPurify sanitizes diagram HTML
+before React displays it. Redis stores deployed sessions; local sessions use server memory.
 
-Open **http://127.0.0.1:5173**. Vite proxies `/api` and `/assets` to the Python server.
-Ctrl+C stops both servers. To run them separately, use `npm run dev` and
-`python -m uvicorn api:app --reload --host 127.0.0.1 --port 8000`.
+| Location | Responsibility |
+| --- | --- |
+| `frontend/src/main.jsx` | Chat, composer, settings, connection walkthrough and journey player |
+| `frontend/src/style.css` | Responsive layout and semantic light/dark theme tokens |
+| `frontend/src/trace.css` | Algorithm diagrams and computation highlights |
+| `api.py` | Session ownership, validation, message and trace endpoints, built UI hosting |
+| `session_store.py` | Redis persistence and concurrent-update checks |
+| `algorithms/` | DES, RSA and eight classical cipher implementations |
+| `encryption_service.py` | Message encryption and saved results |
+| `decryption.py` | Inverse computations and decryption journeys |
+| `views.py`, `trace_summary.py` | Detailed diagrams and Input → Operation → Output summaries |
+| `assets/` | Eng. Hind character images |
+| `tests/`, `frontend/src/App.test.jsx` | API, storage, decryption and interface tests |
+| `dev.py` | Local API and frontend runner |
 
-## Interface
+## Sessions and privacy
 
-- Chat fills the workspace before selection. Sending a message opens equal chat and
-  journey columns. The header and composer stay in place; each panel scrolls independently.
-- On mobile, the journey opens in an accessible bottom sheet, with Escape/close support.
-- All ten ciphers are grouped in the algorithm dropdown. Key settings are saved per
-  selected algorithm, and sent messages retain their own immutable configuration.
-- Play/Pause, Next, Previous, Replay, speed, block/chunk selection and always-visible original computation diagrams
-  read deterministic traces from the same saved result. No replay creates a new IV or pad.
-- Eng. Hind's reply contains the actual ciphertext, with copy and Show encryption steps.
-  Original-message bubbles have no duplicate steps button.
-- The sun/moon button switches Light and Dark directly and keeps the preference in local
-  storage. On first use the system preference is followed. Reduced-motion changes are respected.
-- Eavesdropper view hides originals, keys, composer inputs and internal traces. The API
-  itself redacts message fields and refuses trace/send requests in observer mode.
-- Empty drafts are disabled. Invalid keys and request errors keep the draft available.
-  Retried sends with the same request ID return the original result.
+Sessions use an HttpOnly, SameSite cookie. Locally, restarting the Python server clears
+in-memory conversations. Deployed sessions use Redis and expire after eight hours of
+inactivity; **New session** deletes the previous record. Stored JSON excludes derived trace
+caches, and version checks prevent silent overwrites between workers. Storage errors are
+reported explicitly; Vercel never silently falls back to temporary in-memory sessions.
 
-## Decryption
-
-Choose **Decrypt** above the composer, select the cipher, enter ciphertext and configure
-its original key under Key settings. **Decrypt this result** on an encrypted reply uses
-that message's saved configuration automatically, even if the current algorithm or key
-settings have changed. Hind returns the recovered plaintext, with Copy plaintext and
-Show decryption steps actions. Sending, replay and viewing history never re-encrypt data.
-
-- DES: reverse subkeys K16…K1, actual Feistel rounds, FP, CBC XOR, strict PKCS#7
-  validation/removal, then UTF-8. Manual input needs the original IV and an optional
-  custom 8-byte key; blank key uses the current session's shared key.
-- RSA: actual square-and-multiply over the private exponent d, then UTF-8. Manual
-  ciphertext must have been encrypted for this session's Hind public key. Hex chunks
-  are separated by spaces.
-- Vernam: XOR with the exact original pad. Manual input needs the original pad in hex;
-  no new pad is generated during decryption.
-- Hill: compute K inverse modulo 26, then multiply each ciphertext pair by the inverse.
-- Playfair: same square, left for equal rows, up for equal columns, other corners for
-  rectangles. Ciphertext must consist of complete pairs and uses I rather than J.
-- Affine: a inverse × (y − b) modulo 26. Vigenère: subtract keyword shifts.
-- Monoalphabetic: invert the saved substitution alphabet.
-- Rail Fence: reconstruct the rail counts, refill positions, then read the zigzag.
-- Row Transposition: split columns, restore original key order, then read rows.
-
-Padding letters in Hill, Playfair and Row Transposition are preserved; decryption cannot
-infer which letters were padding or restore removed spaces, case, or I/J distinctions.
-Observer mode never returns decrypted results or inverse traces. Decryption inputs may
-contain up to 20,000 ciphertext characters to accommodate hexadecimal expansion.
-
-## Encryption
-
-DES (CBC), RSA, Monoalphabetic, Affine, Playfair, Hill (2×2), Vigenère, Vernam,
-Rail Fence and Row Transposition. RSA establishes a shared DES session key at connection.
-The welcome screen shows all four explained stages. Each step makes a separate API call
-that generates key pairs, generates the DES key, encrypts it or decrypts and verifies it.
-The walkthrough can play automatically or advance manually; chat opens after verification.
-The algorithms are written from scratch. This is an educational demonstration of
-textbook and classical cryptography, not a production secure messaging protocol.
-
-Playfair and Hill normalize English letters and may insert padding. Other classical
-ciphers may uppercase the message; Row Transposition fills incomplete rows with X.
-The recipient's actual decrypted result is shown when it differs from the original.
-
-Locally, conversations and private keys live in server memory, isolated by an HttpOnly,
-SameSite session cookie. On Vercel, they use a shared Redis store so cold starts and
-requests routed to another worker preserve the same keys, ciphertext and observer mode.
-Sessions expire after eight hours of inactivity; New session deletes the old record.
-Redis records use JSON (not pickle), omit derived trace caches, and use version checks to
-prevent conflicting workers from silently overwriting a conversation. Storage failures
-return explicit errors; deployed sessions never silently fall back to temporary memory.
-The demo supports 100 messages per session and 2,000 plaintext characters per encryption.
+Eavesdropper mode redacts sensitive fields on the server and blocks sending and trace
+requests. Each session supports up to 100 messages, 2,000 plaintext characters per
+encryption and 20,000 ciphertext characters per manual decryption. Validation errors keep
+the draft available; retrying the same request ID returns the original saved result.
 
 ## Deploy on Vercel
+
 
 The repository includes `vercel.json`, a Python 3.12 pin, and an explicit `api:app`
 entrypoint in `pyproject.toml`. Vercel builds React using `npm ci && npm run build`
@@ -133,28 +177,21 @@ npm test
 npm run build
 ```
 
-API tests exercise every cipher and computation frame, randomized-result retry behavior,
-DES's standard vector, validation, session isolation and server-side observer redaction.
-React interaction tests cover sending, playback, history, switching algorithms and themes,
-privacy, errors, diagram sanitization, reset, restore and mobile dialog semantics.
-Browser screenshots and physical viewport layout still need visual verification when a
-browser connection is available.
+Python tests cover all ciphers and computation frames, DES’s standard vector,
+decryption, idempotent retries, session isolation, observer redaction and shared storage.
+React tests cover sending, playback, history, algorithm/theme switching, error recovery,
+diagram sanitization, connection steps and mobile dialog behavior.
 
-## Files
+The README media is captured from the actual application in dark mode using Playfair.
 
-| File | Purpose |
-|---|---|
-| `frontend/src/main.jsx` | React conversation, composer, settings and journey playback |
-| `frontend/src/style.css` | Responsive app shell, cards and semantic light/dark tokens |
-| `frontend/src/trace.css` | Scoped styles for the original computation diagrams |
-| `api.py` | FastAPI sessions, validation, messages, trace endpoints and built UI hosting |
-| `session_store.py` | Shared Redis session storage for serverless deployments |
-| `encryption_service.py` | Pure Python message encryption for the API |
-| `trace_summary.py` | Real Input → Operation → Output summaries |
-| `algorithms/` | Cipher implementations: `des.py`, `rsa.py`, and `classical.py` |
-| `views.py` | Original deterministic step calculations and advanced diagrams |
-| `assets/` | Original Eng. Hind character images |
-| `dev.py` | Runs the API and Vite together |
+## Educational scope
 
+This project demonstrates textbook and classical cryptography. **It is not a production
+secure messenger or a browser-to-browser end-to-end encryption protocol.** Computation
+runs on the Python server; DES and textbook RSA here are teaching implementations.
+
+## Credits
+
+Eng. Hind’s character artwork is included in `assets/`.
 Spacing and visual restraint were guided by **unslop**, by Damir Sokolovsky,
 [heydamir/unslop](https://github.com/heydamir/unslop), licensed CC BY 4.0.
