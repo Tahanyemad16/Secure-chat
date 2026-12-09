@@ -19,6 +19,9 @@ from encryption_service import encrypt_message
 from decryption import decrypt_message, DECRYPT_ALGOS, render as decrypt_frame
 from trace_summary import summary
 from views import ALGOS
+import modern_lab
+ALGOS.update({name:modern_lab.registry(name) for name in ('AES',modern_lab.HASH)})
+DECRYPT_ALGOS['AES']=ALGOS['AES']
 from session_store import configured_store, pack, unpack, StoreUnavailable, SessionConflict
 
 ROOT = Path(__file__).parent
@@ -44,7 +47,7 @@ SESSIONS: dict[str, Session] = {}
 class MessageInput(BaseModel):
     text: str = Field(min_length=1, max_length=20000)
     algorithm: str
-    operation: Literal['encrypt','decrypt'] = 'encrypt'
+    operation: Literal['encrypt','decrypt','hash','verify'] = 'encrypt'
     source_id: str | None = Field(default=None,max_length=80)
     key: dict = Field(default_factory=dict)
     request_id: str = Field(min_length=1, max_length=80)
@@ -201,6 +204,7 @@ def validate_key(algo,key):
         value=key.get(name,default)
         if type(value) is not int or not lo <= value <= hi: raise ValueError(f'{name} must be a whole number from {lo} to {hi}.')
         return value
+    if algo in ('AES',modern_lab.HASH):return modern_lab.validate(algo,key)
     if algo in ('DES','RSA','Vernam'):return {}
     if algo in ('Monoalphabetic','Vigenère','Playfair'):
         defaults={'Monoalphabetic':'ZEBRAS','Vigenère':'DECEPTIVE','Playfair':'MONARCHY'}
@@ -234,10 +238,20 @@ def send_message(request: Request, body: MessageInput):
         if body.algorithm not in ALGOS:raise HTTPException(400,'Choose a supported algorithm.')
         if not body.text.strip():raise HTTPException(400,'Enter a message before sending.')
         if '\0' in body.text:raise HTTPException(400,'Null characters are not supported in messages.')
-        if body.operation=='encrypt' and len(body.text)>2000:raise HTTPException(400,'Encryption messages are limited to 2,000 characters.')
+        if body.operation in ('encrypt','hash','verify') and len(body.text)>2000:raise HTTPException(400,'Encryption messages are limited to 2,000 characters.')
         if body.operation=='encrypt' and body.algorithm in ('Playfair','Hill') and not cl.letters_only(body.text):raise HTTPException(400,'This cipher needs at least one English letter.')
         try:
-            if body.operation=='decrypt':
+            if body.algorithm in ('AES',modern_lab.HASH):
+                key=validate_key(body.algorithm,body.key)
+                if body.source_id:
+                    source=session.messages.get(body.source_id)
+                    if source is None or source['algo']!=body.algorithm or source['operation']!='encrypt' or body.operation!='decrypt' or body.text!=source['ct']:
+                        raise ValueError('Choose a matching encrypted message from this session.')
+                    key=dict(source['key'],iv=source['iv'])
+                m=modern_lab.process(body.text,body.algorithm,key,body.operation)
+            elif body.operation in ('hash','verify'):
+                raise ValueError('Hash and Verify require Password Hashing.')
+            elif body.operation=='decrypt':
                 if body.source_id:
                     source=session.messages.get(body.source_id)
                     if source is None or source.get('operation','encrypt')!='encrypt' or source['algo']!=body.algorithm:
@@ -285,7 +299,9 @@ def frame(request: Request,message_id: str,stage: int=0,step: int=1,part: int=0)
         if session.observer:raise HTTPException(403,'Internal steps are hidden in eavesdropper view.')
         m,info,ctx=message_context(session,message_id,part)
         if not 0<=stage<len(info['stages']) or not 1<=step<=(ctx['n_steps'] if stage==info['loop'] else 1):raise HTTPException(400,'Invalid computation step.')
-        if m.get('operation')=='decrypt':
+        if m['algo'] in ('AES',modern_lab.HASH):
+            inp,operation,out,visual=modern_lab.render(ctx,stage,step)
+        elif m.get('operation')=='decrypt':
             inp,operation,out,visual=decrypt_frame(ctx,stage,step)
         else:
             inp,operation,out=summary(m,ctx,stage,step)

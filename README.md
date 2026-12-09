@@ -48,6 +48,8 @@ message is processed, including RSA as a separate message-encryption option.
 
 | Family | Algorithms | What the journey makes visible |
 | --- | --- | --- |
+| Block cipher | AES-128 in CBC mode | 4×4 byte states, key expansion, SubBytes, ShiftRows, MixColumns and round-key XOR |
+| Password hashing | PBKDF2-HMAC-SHA256 | Random salt, actual first three HMAC iterations, full 600,000-iteration digest and password verification |
 | Block cipher | DES in CBC mode | 64-bit blocks, permutations, subkeys and 16 Feistel rounds |
 | Public key | RSA | Modular exponentiation with actual square-and-multiply steps |
 | Substitution | Monoalphabetic, Affine, Vigenère | Alphabets, modular arithmetic and keyword shifts |
@@ -58,6 +60,8 @@ message is processed, including RSA as a separate message-encryption option.
 <details>
 <summary>Decryption inputs and normalization</summary>
 
+- **AES:** encryption generates a random 128-bit key unless a custom 32-hex-character key is provided. Manual decryption needs that key and the original 32-hex-character IV; **Decrypt this result** supplies both.
+- **Password Hashing:** choose **Hash** to generate a salted password hash. To check a candidate password, paste the saved hash into **Key settings → Stored password hash**, choose **Verify**, and send the candidate password. Hashing is one-way and has no decryption. The first three HMAC iterations are shown individually, followed by the complete derived digest. This teaching lab stores inputs in its session history; use sample passwords.
 - **DES:** manual decryption needs the original IV. An optional custom 8-byte key can be
   supplied; a blank key uses the session’s shared key. The inverse journey shows reversed
   subkeys, Feistel rounds, CBC XOR and strict PKCS#7 removal.

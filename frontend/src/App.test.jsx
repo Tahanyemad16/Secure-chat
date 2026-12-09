@@ -4,7 +4,7 @@ import { render, screen, waitFor, within, fireEvent } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { App } from './main.jsx';
 
-const algorithms=[{name:'DES',group:'Modern',note:'Real block cipher'},{name:'Vernam',group:'Substitution',note:'One-time pad'},{name:'Hill',group:'Substitution',note:'Matrix cipher'}];
+const algorithms=[{name:'AES',group:'Modern',note:'AES-128'},{name:'Password Hashing',group:'Password security',note:'One-way PBKDF2'},{name:'DES',group:'Modern',note:'Real block cipher'},{name:'Vernam',group:'Substitution',note:'One-time pad'},{name:'Hill',group:'Substitution',note:'Matrix cipher'}];
 let messages,observer,sendCount,frameRequests,frameFailures,fresh,handshakeStage;
 const base={connected:true,handshake:{exponent:'65537',modulus:'ABCD',encrypted_key:'1122',verified:true}};
 function snapshot(){return {...base,connected:handshakeStage===4,handshake:{...base.handshake,stage:handshakeStage,student_modulus:'DCBA',shared_key:handshakeStage>=2?'0123456789ABCDEF':undefined,recovered_key:handshakeStage===4?'0123456789ABCDEF':undefined},observer,messages:messages.map(m=>observer?{id:m.id,algo:m.algo,ct:m.ct,operation:m.operation,request_id:m.request_id}:m)}}
@@ -23,7 +23,7 @@ beforeEach(()=>{
   else if(path==='/messages'){
    sendCount++;const payload=JSON.parse(options.body);
    if(payload.text==='error'){status=400;data={detail:'Invalid message'}}
-   else {const m={id:`m${messages.length+1}`,algo:payload.algorithm,operation:payload.operation||'encrypt',text:payload.text,received:payload.operation==='decrypt'?'RECOVERED PLAINTEXT':payload.text.toUpperCase(),result:payload.operation==='decrypt'?'RECOVERED PLAINTEXT':undefined,ct:payload.operation==='decrypt'?payload.text:`ACTUAL-CIPHER-${messages.length+1}`,request_id:payload.request_id};messages.push(m);data=m}
+   else {const m={id:`m${messages.length+1}`,algo:payload.algorithm,operation:payload.operation||'encrypt',text:payload.text,received:payload.operation==='decrypt'?'RECOVERED PLAINTEXT':payload.text.toUpperCase(),result:payload.algorithm==='Password Hashing'?'SAVED-HASH-RESULT':payload.operation==='decrypt'?'RECOVERED PLAINTEXT':undefined,ct:payload.operation==='decrypt'?payload.text:`ACTUAL-CIPHER-${messages.length+1}`,request_id:payload.request_id};messages.push(m);data=m}
   } else if(path.includes('/journey'))data={stages:['1 · Input','2 · Encrypt','3 · Decrypt'],loop:1,final:1,n_steps:2,parts:1,part_label:'Block',step_label:'Round',part:0};
   else if(path.includes('/frame')){frameRequests++;if(frameFailures){status=503;data={detail:'Frame unavailable'}}else data={input:'ABC',operation:'Real XOR operation',output:'CIPHER',html:messages.find(m=>path.includes(m.id))?.algo==='Hill'?'<div class="matrow"><table class="mat"><tbody><tr><td>3</td><td>3</td></tr><tr><td>2</td><td>5</td></tr></tbody></table></div>':'<div class="formula">A → C</div><img src=x onerror="alert(1)"><script>alert(1)</script>'}}
   else throw new Error(`Unhandled API ${url}`);
@@ -39,6 +39,27 @@ async function send(user,text='Hello Hind'){
 }
 
 describe('React encryption chat',()=>{
+ test('password hashing offers hash and verify with no decrypt-result action',async()=>{
+  const user=await ready();
+  await user.selectOptions(screen.getByRole('combobox',{name:'Message encryption algorithm'}),'Password Hashing');
+  expect(screen.getByRole('button',{name:'Hash',exact:true}).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.queryByRole('button',{name:'Decrypt',exact:true})).toBeNull();
+  await user.type(screen.getByRole('textbox',{name:'Message to Eng. Hind'}),'sample');
+  await user.click(screen.getByRole('button',{name:'Hash password'}));
+  await screen.findByRole('heading',{name:'Password hashing journey'});
+  await user.click(screen.getByRole('button',{name:'Finish & show password reply'}));
+  expect(screen.queryByRole('button',{name:'Decrypt this result'})).toBeNull();
+  await user.click(screen.getByRole('button',{name:'Verify',exact:true}));
+  await user.click(screen.getByRole('button',{name:'Key settings'}));
+  await user.type(screen.getByLabelText('Stored password hash'),'stored-hash');
+  await user.click(screen.getByRole('button',{name:'Done'}));
+  await user.type(screen.getByRole('textbox',{name:'Message to Eng. Hind'}),'candidate');
+  await user.click(screen.getByRole('button',{name:'Verify password'}));
+  await waitFor(()=>expect(sendCount).toBe(2));
+  const payload=JSON.parse(fetch.mock.calls.filter(([url])=>url==='/api/messages').at(-1)[1].body);
+  expect(payload.operation).toBe('verify');expect(payload.key.encoded).toBe('stored-hash');
+ });
+
  test('sends once, returns the same ciphertext as Hind, and preserves progress during theme changes',async()=>{
   const user=await ready();await send(user);
   expect(sendCount).toBe(1);

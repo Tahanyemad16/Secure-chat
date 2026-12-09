@@ -15,10 +15,10 @@ class EncryptionAPITests(unittest.TestCase):
     def send(self,algorithm,text='Hello Hind',key=None,request_id=None):
         return self.client.post('/api/messages',json=dict(text=text,algorithm=algorithm,key=key or {},request_id=request_id or uuid.uuid4().hex))
 
-    def test_all_ten_algorithms_and_every_trace_frame(self):
+    def test_all_algorithms_and_every_trace_frame(self):
         names=[a['name'] for a in self.client.get('/api/algorithms').json()]
-        self.assertEqual(len(names),10)
-        for name in names:
+        self.assertEqual(len(names),12)
+        for name in (name for name in names if name!='Password Hashing'):
             with self.subTest(algorithm=name):
                 response=self.send(name)
                 self.assertEqual(response.status_code,200,response.text)
